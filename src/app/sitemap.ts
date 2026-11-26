@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
-import { getProducts } from "@/lib/api";
-
-const SITE_URL = "https://paraisobiker.com";
+import { getAllProducts } from "@/lib/api";
+import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 3600;
 
@@ -15,16 +14,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   try {
-    const productsPage = await getProducts(0, 500);
+    // El catálogo se descarga paginado: la API pública rechaza con HTTP 422
+    // cualquier `limit` mayor a 100, por lo que un único pedido grande
+    // devolvería un sitemap sin productos.
+    const products = await getAllProducts();
 
-    const productRoutes: MetadataRoute.Sitemap = productsPage.items.map((product) => ({
+    const productRoutes: MetadataRoute.Sitemap = products.map((product) => ({
       url: `${SITE_URL}/producto/${product.id}`,
       changeFrequency: "weekly",
       priority: 0.7,
     }));
 
     return [...staticRoutes, ...productRoutes];
-  } catch {
+  } catch (error) {
+    console.error("No se pudieron generar las URLs de productos del sitemap:", error);
     return staticRoutes;
   }
 }

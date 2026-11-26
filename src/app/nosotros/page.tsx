@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MapPin, Phone, Clock, Star } from "lucide-react";
 import { BRAND, WHATSAPP } from "@/lib/constants";
 import { BUSINESS, getInitials, TESTIMONIALS } from "@/lib/business";
+import { getCategoriesCached, getProductTotalCached } from "@/lib/api-server";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 
 export const metadata: Metadata = {
@@ -16,16 +17,23 @@ export const metadata: Metadata = {
   },
 };
 
-const STATS = [
-  { label: "Años de experiencia", value: "10+" },
-  { label: "Productos disponibles", value: "500+" },
-  { label: "Clientes satisfechos", value: "2000+" },
-  { label: "Marcas premium", value: "50+" },
-];
-
 const AVATAR_STYLES = ["bg-action", "bg-surface-dark", "bg-brand"];
 
-export default function NosotrosPage() {
+export default async function NosotrosPage() {
+  // Las cifras verificables se leen del catálogo real; las afirmaciones
+  // comerciales se limitan a los años de experiencia de la marca.
+  const [productTotal, categories] = await Promise.all([
+    getProductTotalCached().catch(() => 0),
+    getCategoriesCached().catch(() => []),
+  ]);
+
+  const STATS = [
+    { label: "Productos disponibles", value: productTotal > 0 ? String(productTotal) : "—" },
+    { label: "Categorías", value: categories.length > 0 ? String(categories.length) : "—" },
+    { label: "Años de experiencia", value: "10+" },
+    { label: "Cobertura de envíos", value: "Nacional" },
+  ];
+
   return (
     <div className="min-h-screen">
       <section className="relative overflow-hidden bg-surface-dark py-20">

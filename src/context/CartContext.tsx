@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Product } from "@/lib/api";
+import { getStockInfo } from "@/lib/api";
 import {
   addToCart as addToCartItem,
   cartItemCount,
@@ -18,10 +19,15 @@ import {
   getCartSnapshot,
   getServerCartSnapshot,
   removeFromCart as removeCartItem,
+  resolveQuantityLimit,
   subscribeToCart,
   updateQuantity as updateCartQuantity,
   type CartItem,
 } from "@/lib/cart";
+
+export type AddItemOutcome =
+  | { added: true; quantity: number }
+  | { added: false; reason: "max_stock" | "max_quantity" };
 
 interface CartContextValue {
   items: CartItem[];
@@ -30,8 +36,9 @@ interface CartContextValue {
   isOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
-  addItem: (product: Product, quantity?: number) => void;
-  removeItem: (productId: number) => void;
+  addItem: (product: Product, quantity?: number) => AddItemOutcome;
+  removeItem: (productId: number) => CartItem | undefined;
+  restoreItems: (items: CartItem[]) => void;
   updateItemQuantity: (productId: number, quantity: number) => void;
   clearCart: () => void;
 }
@@ -49,29 +56,35 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const openCart = useCallback(() => setIsOpen(true), []);
   const closeCart = useCallback(() => setIsOpen(false), []);
 
-  const addItem = useCallback((product: Product, quantity = 1) => {
-    const maxStock =
-      typeof product.stock === "number" ? product.stock : undefined;
+  const addItem = useCallback((product: Product, quantity = 1): AddItemOutcome => {
+    const stock = getStockInfo(product);
 
-    commitCart(
-      addToCartItem(
-        getCartSnapshot(),
-        {
-          productId: product.id,
-          name: product.name,
-          unitPrice: product.unit_price,
-          quantity: 1,
-          imageUrl: product.image_url,
-          categoryName: product.category_name,
-          maxStock,
-        },
-        quantity
-      )
+    const { items: nextItems, result } = addToCartItem(
+      getCartSnapshot(),
+      {
+        productId: product.id,
+        name: product.name,
+        unitPrice: product.unit_price,
+        quantity: 1,
+        imageUrl: product.image_url,
+        categoryName: product.category_name,
+        maxStock: stock.known ? stock.maxStock : undefined,
+      },
+      quantity
     );
+
+    if (result.added) {
+      commitCart(nextItems);
+    }
+
+    return result;
   }, []);
 
-  const removeItem = useCallback((productId: number) => {
-    commitCart(removeCartItem(getCartSnapshot(), productId));
+  const removeItem = useCallback((productId: number): CartItem | undefined => {
+    const snapshot = getCartSnapshot();
+    const removed = snapshot.find((item) => item.productId === productId);
+    commitCart(removeCartItem(snapshot, productId));
+    return removed;
   }, []);
 
   const updateItemQuantity = useCallback(
@@ -80,6 +93,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
     },
     []
   );
+
+  /**
+   * Restaura líneas eliminadas (acción "Deshacer") respetando las cantidades
+   * que ya tenía cada producto en el carrito.
+   */
+  const restoreItems = useCallback((restored: CartItem[]) => {
+    if (restored.length === 0) return;
+
+    const snapshot = getCartSnapshot();
+    const next = [...snapshot];
+
+    for (const item of restored) {
+      const index = next.findIndex((entry) => entry.productId === item.productId);
+      if (index === -1) {
+        next.push(item);
+        continue;
+      }
+      const limit = resolveQuantityLimit(item.maxStock ?? next[index].maxStock);
+      const quantity = Math.min(next[index].quantity + item.quantity, limit);
+      next[index] = { ...next[index], quantity };
+    }
+
+    commitCart(next);
+  }, []);
 
   const clearCart = useCallback(() => commitCart([]), []);
 
@@ -93,6 +130,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       closeCart,
       addItem,
       removeItem,
+      restoreItems,
       updateItemQuantity,
       clearCart,
     }),
@@ -103,6 +141,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       closeCart,
       addItem,
       removeItem,
+      restoreItems,
       updateItemQuantity,
       clearCart,
     ]

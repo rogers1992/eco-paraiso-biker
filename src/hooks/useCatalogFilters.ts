@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_SORT,
   parseCategory,
@@ -35,7 +35,8 @@ export interface CatalogFilterState extends CatalogInitialState {
  *
  * El estado inicial llega desde el servidor (para que la página se renderice
  * con contenido en el HTML) y los cambios posteriores se reflejan en la URL
- * con `history.replaceState`, sin provocar navegaciones ni recargas.
+ * con `history.pushState`, de forma que el botón "Atrás" del navegador
+ * revierte el último cambio de filtros en lugar de salir del catálogo.
  */
 export function useCatalogFilters(initial: CatalogInitialState): CatalogFilterState {
   const [search, setSearch] = useState(initial.search);
@@ -43,6 +44,9 @@ export function useCatalogFilters(initial: CatalogInitialState): CatalogFilterSt
   const [categoryId, setCategoryId] = useState<number | null>(initial.categoryId);
   const [sortValue, setSortValue] = useState(initial.sortValue);
   const [page, setPageState] = useState(initial.page);
+
+  /** Última URL escrita por este hook, para decidir entre push y replace. */
+  const lastUrlRef = useRef<string | null>(null);
 
   // Búsqueda con retardo: evita una petición por pulsación de teclado.
   useEffect(() => {
@@ -72,9 +76,19 @@ export function useCatalogFilters(initial: CatalogInitialState): CatalogFilterSt
     const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}`;
     const currentUrl = `${window.location.pathname}${window.location.search}`;
 
-    if (nextUrl !== currentUrl) {
+    if (nextUrl === currentUrl) return;
+
+    if (lastUrlRef.current === null) {
+      // Primera sincronización: reemplaza sin crear una entrada de historial.
+      lastUrlRef.current = nextUrl;
       window.history.replaceState(null, "", nextUrl);
+      return;
     }
+
+    if (nextUrl === lastUrlRef.current) return;
+
+    lastUrlRef.current = nextUrl;
+    window.history.pushState(null, "", nextUrl);
   }, [search, categoryId, sortValue, page]);
 
   // Mantiene el estado sincronizado con el historial del navegador.
@@ -87,6 +101,7 @@ export function useCatalogFilters(initial: CatalogInitialState): CatalogFilterSt
       setCategoryId(parseCategory(params.get("categoria")));
       setSortValue(parseSort(params.get("sort"), params.get("order")));
       setPageState(parsePage(params.get("page")));
+      lastUrlRef.current = `${window.location.pathname}${window.location.search}`;
     };
 
     window.addEventListener("popstate", handlePopState);

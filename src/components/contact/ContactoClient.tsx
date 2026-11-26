@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import { Mail, MapPin, Send } from "lucide-react";
-import { submitContactForm, ContactFormData } from "@/lib/api";
+import { ApiError, submitContactForm, type ContactFormData } from "@/lib/api";
 import { WHATSAPP, SOCIAL_LINKS } from "@/lib/constants";
 import { BUSINESS } from "@/lib/business";
 import { Button } from "@/components/ui/button";
@@ -72,13 +72,28 @@ export default function ContactoClient() {
       setFormData({ name: "", email: "", phone: "", subject: "", message: "" });
       setFieldErrors({});
       setTimeout(() => successRef.current?.focus(), 50);
-    } catch {
+    } catch (error) {
       setSubmitStatus("error");
-      setErrorMessage("No se pudo enviar el mensaje. Por favor intenta de nuevo.");
+
+      if (error instanceof ApiError) {
+        // El backend puede devolver errores por campo (422 de FastAPI).
+        if (Object.keys(error.fieldErrors).length > 0) {
+          setFieldErrors(error.fieldErrors);
+          setErrorMessage(error.userMessage);
+        } else {
+          setErrorMessage(error.userMessage);
+        }
+      } else {
+        setErrorMessage(
+          "No se pudo enviar el mensaje. Por favor intenta de nuevo en un momento."
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const requiredHintId = "campos-obligatorios";
 
   return (
     <div className="min-h-screen bg-surface-subtle">
@@ -163,7 +178,7 @@ export default function ContactoClient() {
           <div>
             <div className="rounded-2xl border border-border bg-card p-6">
               <h2 className="mb-2 text-2xl text-foreground">Envíanos un mensaje</h2>
-              <p className="mb-6 font-sans text-sm text-content-muted">
+              <p id={requiredHintId} className="mb-6 font-sans text-sm text-content-muted">
                 Los campos marcados con <span aria-hidden="true">*</span> son obligatorios.
               </p>
 
@@ -197,6 +212,7 @@ export default function ContactoClient() {
                     className="mb-2 block font-sans text-sm font-semibold text-foreground"
                   >
                     Nombre completo <span aria-hidden="true">*</span>
+                    <span className="sr-only">(obligatorio)</span>
                   </label>
                   <input
                     type="text"
@@ -206,8 +222,9 @@ export default function ContactoClient() {
                     value={formData.name}
                     onChange={handleChange}
                     required
+                    aria-required="true"
                     aria-invalid={!!fieldErrors.name}
-                    aria-describedby={fieldErrors.name ? "name-error" : undefined}
+                    aria-describedby={`${requiredHintId}${fieldErrors.name ? " name-error" : ""}`}
                     className={`${FIELD_CLASS} h-11 ${fieldErrors.name ? ERROR_CLASS : "border-border"}`}
                   />
                   {fieldErrors.name && (
@@ -223,17 +240,20 @@ export default function ContactoClient() {
                     className="mb-2 block font-sans text-sm font-semibold text-foreground"
                   >
                     Correo electrónico <span aria-hidden="true">*</span>
+                    <span className="sr-only">(obligatorio)</span>
                   </label>
                   <input
                     type="email"
                     id="email"
                     name="email"
                     autoComplete="email"
+                    inputMode="email"
                     value={formData.email}
                     onChange={handleChange}
                     required
+                    aria-required="true"
                     aria-invalid={!!fieldErrors.email}
-                    aria-describedby={fieldErrors.email ? "email-error" : undefined}
+                    aria-describedby={`${requiredHintId}${fieldErrors.email ? " email-error" : ""}`}
                     className={`${FIELD_CLASS} h-11 ${fieldErrors.email ? ERROR_CLASS : "border-border"}`}
                   />
                   {fieldErrors.email && (
@@ -248,15 +268,17 @@ export default function ContactoClient() {
                     htmlFor="phone"
                     className="mb-2 block font-sans text-sm font-semibold text-foreground"
                   >
-                    Teléfono
+                    Teléfono <span className="text-xs font-normal text-content-muted">(opcional)</span>
                   </label>
                   <input
                     type="tel"
                     id="phone"
                     name="phone"
                     autoComplete="tel"
+                    inputMode="tel"
                     value={formData.phone}
                     onChange={handleChange}
+                    aria-describedby={requiredHintId}
                     className={`${FIELD_CLASS} h-11 border-border`}
                   />
                 </div>
@@ -266,7 +288,7 @@ export default function ContactoClient() {
                     htmlFor="subject"
                     className="mb-2 block font-sans text-sm font-semibold text-foreground"
                   >
-                    Asunto
+                    Asunto <span className="text-xs font-normal text-content-muted">(opcional)</span>
                   </label>
                   <input
                     type="text"
@@ -274,6 +296,7 @@ export default function ContactoClient() {
                     name="subject"
                     value={formData.subject}
                     onChange={handleChange}
+                    aria-describedby={requiredHintId}
                     className={`${FIELD_CLASS} h-11 border-border`}
                   />
                 </div>
@@ -284,6 +307,7 @@ export default function ContactoClient() {
                     className="mb-2 block font-sans text-sm font-semibold text-foreground"
                   >
                     Mensaje <span aria-hidden="true">*</span>
+                    <span className="sr-only">(obligatorio)</span>
                   </label>
                   <textarea
                     id="message"
@@ -291,9 +315,10 @@ export default function ContactoClient() {
                     value={formData.message}
                     onChange={handleChange}
                     required
+                    aria-required="true"
                     rows={5}
                     aria-invalid={!!fieldErrors.message}
-                    aria-describedby={fieldErrors.message ? "message-error" : undefined}
+                    aria-describedby={`${requiredHintId}${fieldErrors.message ? " message-error" : ""}`}
                     className={`${FIELD_CLASS} resize-none py-3 ${fieldErrors.message ? ERROR_CLASS : "border-border"}`}
                   />
                   {fieldErrors.message && (

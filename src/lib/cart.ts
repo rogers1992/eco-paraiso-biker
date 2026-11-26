@@ -13,6 +13,13 @@ export interface CartItem {
 const STORAGE_KEY = "paraiso-biker-cart";
 const EMPTY_CART: CartItem[] = [];
 
+/**
+ * Tope absoluto por línea cuando la API no publica stock.
+ * Evita pedidos de cientos de unidades que el negocio no puede atender,
+ * sin inventar un dato de inventario.
+ */
+export const MAX_ITEM_QUANTITY = 99;
+
 function isBrowser(): boolean {
   return typeof window !== "undefined";
 }
@@ -118,34 +125,57 @@ export function commitCart(items: CartItem[]): void {
 /* Operaciones del carrito                                                     */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Límite de unidades de una línea.
+ * Usa el stock real cuando el backend lo publica; en caso contrario aplica
+ * `MAX_ITEM_QUANTITY` como tope prudente.
+ */
+export function resolveQuantityLimit(maxStock?: number): number {
+  if (typeof maxStock === "number" && Number.isFinite(maxStock)) {
+    return Math.max(0, Math.floor(maxStock));
+  }
+  return MAX_ITEM_QUANTITY;
+}
+
+export type AddToCartResult =
+  | { added: true; quantity: number }
+  | { added: false; reason: "max_stock" | "max_quantity" };
+
 export function addToCart(
   items: CartItem[],
   item: CartItem,
   amount = 1
-): CartItem[] {
+): { items: CartItem[]; result: AddToCartResult } {
   const step = Math.max(1, Math.floor(amount));
   const existing = items.find((entry) => entry.productId === item.productId);
+  const current = existing?.quantity ?? 0;
 
-  if (!existing) {
-    const limit =
-      typeof item.maxStock === "number" ? item.maxStock : Number.POSITIVE_INFINITY;
-    const quantity = Math.min(step, limit);
-    return quantity <= 0 ? items : [...items, { ...item, quantity }];
+  // Se prioriza el stock del item nuevo (dato más reciente) y se cae al
+  // guardado si el nuevo no lo trae.
+  const limit = resolveQuantityLimit(item.maxStock ?? existing?.maxStock);
+  const next = current + step;
+
+  if (next > limit) {
+    return {
+      items,
+      result:
+        limit === MAX_ITEM_QUANTITY ? { added: false, reason: "max_quantity" } : { added: false, reason: "max_stock" },
+    };
   }
 
-  const limit =
-    typeof item.maxStock === "number"
-      ? item.maxStock
-      : typeof existing.maxStock === "number"
-        ? existing.maxStock
-        : Number.POSITIVE_INFINITY;
+  if (!existing) {
+    return {
+      items: [...items, { ...item, quantity: next }],
+      result: { added: true, quantity: next },
+    };
+  }
 
-  const quantity = Math.min(existing.quantity + step, limit);
-  if (quantity === existing.quantity) return items;
-
-  return items.map((entry) =>
-    entry.productId === item.productId ? { ...entry, quantity } : entry
-  );
+  return {
+    items: items.map((entry) =>
+      entry.productId === item.productId ? { ...entry, quantity: next } : entry
+    ),
+    result: { added: true, quantity: next },
+  };
 }
 
 export function removeFromCart(items: CartItem[], productId: number): CartItem[] {
@@ -161,10 +191,13 @@ export function updateQuantity(
 
   return items.map((item) => {
     if (item.productId !== productId) return item;
-    const limit =
-      typeof item.maxStock === "number" ? item.maxStock : Number.POSITIVE_INFINITY;
-    return { ...item, quantity: Math.min(Math.floor(quantity), limit) };
-  });
+    const limit = resolveQuantityLimit(item.maxStock);
+    const next = Math.min(Math.floor(quantity), limit);
+    // Una cantidad final de cero dejaría una línea muerta en el carrito
+    // (importe 0 y un renglón sin sentido en el mensaje de WhatsApp).
+    if (next <= 0) return null;
+    return { ...item, quantity: next };
+  }).filter((item): item is CartItem => item !== null);
 }
 
 export function cartSubtotal(items: CartItem[]): number {

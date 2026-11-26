@@ -7,8 +7,13 @@ import { WhatsAppButton } from "@/components/layout/WhatsAppButton";
 import { ScrollToTop } from "@/components/layout/ScrollToTop";
 import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CartProvider } from "@/context/CartContext";
+import { CategoriesProvider } from "@/context/CategoriesContext";
+import { ToastProvider } from "@/components/ui/toast";
+import { MotionProvider } from "@/components/ui/MotionProvider";
 import { BRAND, SOCIAL_LINKS } from "@/lib/constants";
 import { BUSINESS } from "@/lib/business";
+import { SITE_URL } from "@/lib/site";
+import { getCategoriesCached } from "@/lib/api-server";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -26,7 +31,11 @@ const anton = Anton({
   weight: "400",
 });
 
-const SITE_URL = "https://paraisobiker.com";
+/**
+ * Revalidación horaria: el catálogo cambia con frecuencia moderada y las
+ * páginas estáticas no deben quedar obsoletas entre despliegues.
+ */
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -51,30 +60,47 @@ export const metadata: Metadata = {
     title: `${BRAND.name} — ${BRAND.tagline}`,
     description: `${BRAND.tagline}. Accesorios para motociclistas de alta calidad.`,
   },
-  icons: {
-    icon: "/favicon.ico",
-  },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  // Las categorías se resuelven en el servidor: llegan al HTML inicial y evitan
+  // una petición extra desde el navegador en cada página.
+  const initialCategories = await getCategoriesCached().catch(() => []);
+
   return (
     <html lang="es" className={`${geistSans.variable} ${geistMono.variable} ${anton.variable} h-full antialiased`}>
       <body className="flex min-h-screen flex-col bg-background">
-        <CartProvider>
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[9999] focus:rounded-lg focus:bg-action focus:px-4 focus:py-2 focus:text-white"
-          >
-            Saltar al contenido principal
-          </a>
-          <Navbar />
-          <main id="main-content" tabIndex={-1} className="flex-1">
-            {children}
-          </main>
-          <Footer />
-          <WhatsAppButton />
-          <ScrollToTop />
-          <CartDrawer />
+        {/* Si el JavaScript no se ejecuta, el contenido con animación de
+            entrada debe quedar visible en lugar de oculto. */}
+        <noscript>
+          <style>{`[data-reveal]{opacity:1!important;transform:none!important}`}</style>
+        </noscript>
+        <MotionProvider>
+          <ToastProvider>
+            <CategoriesProvider initialCategories={initialCategories}>
+              <CartProvider>
+                <a
+                  href="#main-content"
+                  className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[9999] focus:rounded-lg focus:bg-action focus:px-4 focus:py-2 focus:text-white"
+                >
+                  Saltar al contenido principal
+                </a>
+                <Navbar />
+                <main id="main-content" tabIndex={-1} className="flex-1">
+                  {children}
+                </main>
+                <Footer />
+                <WhatsAppButton />
+                <ScrollToTop />
+                <CartDrawer />
+              </CartProvider>
+            </CategoriesProvider>
+          </ToastProvider>
+        </MotionProvider>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -123,7 +149,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             }),
           }}
           />
-        </CartProvider>
       </body>
     </html>
   );

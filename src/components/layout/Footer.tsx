@@ -3,6 +3,7 @@ import { BRAND, NAV_LINKS, SOCIAL_LINKS, WHATSAPP } from "@/lib/constants";
 import { BUSINESS } from "@/lib/business";
 import { Phone, Mail } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
+import { BrandLogo } from "./BrandLogo";
 
 export function Footer() {
   return (
@@ -10,15 +11,13 @@ export function Footer() {
       <div className="container mx-auto px-4 py-12">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
           <div>
-            <p className="mb-2 font-heading text-xl text-brand">{BRAND.name}</p>
+            <BrandLogo className="mb-2" />
             <p className="mb-4 font-sans text-sm text-white/60">{BRAND.tagline}</p>
             <div className="space-y-2">
               {BUSINESS.phones.map((phone) => (
                 <a
                   key={phone.raw}
-                  href={WHATSAPP.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={`tel:+${phone.raw}`}
                   className="flex min-h-11 items-center gap-2 font-sans text-sm text-white/60 transition-colors hover:text-brand"
                 >
                   <Phone aria-hidden="true" className="size-4" />

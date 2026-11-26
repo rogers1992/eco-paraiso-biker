@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Share2, ShoppingBag } from "lucide-react";
-import { getProduct, getProducts, Product, getImageUrl } from "@/lib/api";
+import { type Product, getImageUrl, getStockInfo } from "@/lib/api";
 import { ProductCard } from "@/components/sections/ProductCard";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { WHATSAPP } from "@/lib/constants";
 import { formatCurrency } from "@/lib/format";
@@ -14,67 +15,42 @@ import { useCart } from "@/context/CartContext";
 
 const DETAIL_IMAGE_SIZES = "(min-width: 768px) 50vw, 100vw";
 
+export type RelatedProduct = Product;
+
 interface ProductDetailClientProps {
-  productId: number;
+  /** Producto ya resuelto en el servidor: evita una segunda llamada a la API. */
+  product: Product;
+  relatedProducts: RelatedProduct[];
 }
 
-export default function ProductDetailClient({ productId }: ProductDetailClientProps) {
-  const isValidId = Number.isInteger(productId) && productId > 0;
+export default function ProductDetailClient({
+  product,
+  relatedProducts,
+}: ProductDetailClientProps) {
   const { addItem, openCart } = useCart();
+  const { toast } = useToast();
 
-  const [product, setProduct] = useState<Product | null>(null);
-  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(isValidId);
-  const [error, setError] = useState<string | null>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isValidId) return;
-
-    let cancelled = false;
-
-    async function fetchProduct() {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const productData = await getProduct(productId);
-        if (cancelled) return;
-        setProduct(productData);
-        setIsLoading(false);
-
-        // Los productos relacionados son un bloque opcional: si falla, el
-        // producto principal sigue mostrándose con normalidad.
-        if (productData.category_id) {
-          try {
-            const related = await getProducts(0, 5, undefined, productData.category_id);
-            if (cancelled) return;
-            setRelatedProducts(related.items.filter((item) => item.id !== productId));
-          } catch {
-            if (!cancelled) setRelatedProducts([]);
-          }
-        }
-      } catch {
-        if (cancelled) return;
-        setError("No se pudo cargar el producto.");
-        setIsLoading(false);
-      }
-    }
-
-    fetchProduct();
-    return () => {
-      cancelled = true;
-    };
-  }, [productId, isValidId]);
-
-  const stock = typeof product?.stock === "number" ? product.stock : undefined;
-  const inStock = product?.in_stock ?? (stock !== undefined ? stock > 0 : true);
-  const soldOut = !inStock;
+  const stock = getStockInfo(product);
+  const soldOut = stock.known && !stock.inStock;
 
   const handleAddToCart = () => {
-    if (!product || soldOut) return;
-    addItem(product);
+    if (soldOut) return;
+
+    const outcome = addItem(product);
+
+    if (!outcome.added) {
+      toast(
+        outcome.reason === "max_stock"
+          ? "No hay más unidades disponibles de este producto."
+          : "Llegaste al máximo de unidades por producto.",
+        { tone: "error" }
+      );
+      return;
+    }
+
     openCart();
   };
 
@@ -83,8 +59,8 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
     try {
       if (navigator.share) {
         await navigator.share({
-          title: product?.name || "Producto",
-          text: product?.description || "",
+          title: product.name || "Producto",
+          text: product.description || "",
           url,
         });
         return;
@@ -95,49 +71,6 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
       setShareStatus("No se pudo compartir. Copia el enlace desde la barra del navegador.");
     }
   };
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-surface-subtle">
-        <div className="container mx-auto px-4 py-8">
-          <h1 className="sr-only">Cargando producto</h1>
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
-            <div className="animate-pulse">
-                <div className="aspect-square rounded-xl bg-border" />
-              <div className="mt-4 grid grid-cols-4 gap-2">
-                {[...Array(4)].map((_, index) => (
-                  <div key={index} className="aspect-square rounded-lg bg-border" />
-                ))}
-              </div>
-            </div>
-            <div className="space-y-4 rounded-xl border border-border bg-card p-6">
-              <div className="h-6 w-20 rounded-full bg-border" />
-              <div className="h-10 w-3/4 rounded bg-border" />
-              <div className="h-4 w-1/4 rounded bg-border" />
-              <div className="h-12 w-1/3 rounded bg-border" />
-              <div className="h-12 w-full rounded-full bg-border" />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !product) {
-    return (
-      <div className="min-h-screen bg-surface-subtle">
-        <div className="container mx-auto px-4 py-8">
-          <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center">
-            <h1 className="mb-2 text-3xl text-foreground">Producto no encontrado</h1>
-            <p role="alert" className="mx-auto mb-6 max-w-md text-content-muted">
-              {error || "El producto que buscas no existe o ya no está disponible."}
-            </p>
-            <Button render={<Link href="/productos" />}>Volver a productos</Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const allImages = [
     ...(product.image_url ? [{ image_url: product.image_url, is_primary: true }] : []),
@@ -251,21 +184,23 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
                 <p className="font-sans text-4xl font-bold text-action">
                   {formatCurrency(product.unit_price)}
                 </p>
-                <span
-                  className={`mt-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                    soldOut
-                      ? "bg-surface-muted text-content-muted"
-                      : "bg-success-100 text-success-700"
-                  }`}
-                >
+                {stock.known && (
                   <span
-                    aria-hidden="true"
-                    className={`size-1.5 rounded-full ${
-                      soldOut ? "bg-content-muted" : "bg-success-700"
+                    className={`mt-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      soldOut
+                        ? "bg-surface-muted text-content-muted"
+                        : "bg-success-100 text-success-700"
                     }`}
-                  />
-                  {soldOut ? "Sin stock" : "En stock"}
-                </span>
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`size-1.5 rounded-full ${
+                        soldOut ? "bg-content-muted" : "bg-success-700"
+                      }`}
+                    />
+                    {soldOut ? "Sin stock" : "En stock"}
+                  </span>
+                )}
               </div>
 
               {product.description && (

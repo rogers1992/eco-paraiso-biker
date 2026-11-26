@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { getCategories, getProducts, type Category, type Product } from "@/lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getProducts, type Product } from "@/lib/api";
 import {
   DEFAULT_SORT,
   SORT_OPTIONS,
   type CatalogInitialState,
 } from "@/lib/catalogParams";
 import { useCatalogFilters } from "@/hooks/useCatalogFilters";
+import { useCategories } from "@/context/CategoriesContext";
 import { FiltersPanel } from "./FiltersPanel";
 import { MobileFilterSheet } from "./MobileFilterSheet";
 import { CatalogSearch } from "./CatalogSearch";
@@ -17,44 +18,54 @@ import { ProductPagination } from "./ProductPagination";
 import { ProductCard } from "@/components/sections/ProductCard";
 import { Button } from "@/components/ui/button";
 import { EmptyStateIllustration } from "@/components/ui/EmptyStateIllustration";
+import { WHATSAPP } from "@/lib/constants";
 
 const PAGE_SIZE = 12;
 
 interface ProductosClientProps {
   initialState: CatalogInitialState;
+  /** Primera página de resultados, resuelta en el servidor. */
+  initialProducts?: Product[];
+  initialTotal?: number;
+  initialTotalPages?: number;
 }
 
-export function ProductosClient({ initialState }: ProductosClientProps) {
+export function ProductosClient({
+  initialState,
+  initialProducts,
+  initialTotal = 0,
+  initialTotalPages = 1,
+}: ProductosClientProps) {
   const filters = useCatalogFilters(initialState);
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { categories, categoriesById } = useCategories();
+
+  const [products, setProducts] = useState<Product[]>(initialProducts ?? []);
+  const [isLoading, setIsLoading] = useState(!initialProducts);
   const [error, setError] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(initialTotal);
+  const [totalPages, setTotalPages] = useState(initialTotalPages);
   const [retryCount, setRetryCount] = useState(0);
 
-  const { search, categoryId, sortValue, page } = filters;
+  // La primera carga ya viene resuelta desde el servidor: se omite para no
+  // duplicar la petición y para que el HTML inicial muestre productos.
+  const skipInitialFetchRef = useRef(Boolean(initialProducts));
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchCategories() {
-      try {
-        const data = await getCategories();
-        if (!cancelled) setCategories(data);
-      } catch (error) {
-        console.error("No se pudieron cargar las categorías:", error);
-      }
-    }
-
-    fetchCategories();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const {
+    search,
+    categoryId,
+    sortValue,
+    page,
+    searchInput,
+    setSearchInput,
+    removeSearch,
+    setCategory,
+    setSort,
+    setPage,
+    clearAll,
+    activeFilterCount,
+  } = filters;
 
   useEffect(() => {
     let cancelled = false;
@@ -80,20 +91,31 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
 
         // Si la página actual quedó fuera de rango, se ajusta a la última válida.
         if (page > 1 && data.total_pages > 0 && page > data.total_pages) {
-          filters.setPage(data.total_pages);
+          setPage(data.total_pages);
           return;
         }
 
         setProducts(data.items);
         setTotal(data.total);
         setTotalPages(Math.max(1, data.total_pages));
-      } catch (error) {
+      } catch (fetchError) {
         if (cancelled) return;
-        console.error("No se pudieron cargar los productos:", error);
-        setError("No se pudieron cargar los productos. Revisa tu conexión e inténtalo de nuevo.");
+        console.error("No se pudieron cargar los productos:", fetchError);
+        setError(
+          fetchError instanceof Error
+            ? fetchError.message
+            : "No se pudieron cargar los productos. Inténtalo de nuevo."
+        );
       } finally {
         if (!cancelled) setIsLoading(false);
       }
+    }
+
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return () => {
+        cancelled = true;
+      };
     }
 
     fetchProducts();
@@ -104,8 +126,8 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
   }, [search, categoryId, sortValue, page, retryCount]);
 
   const categoryName = useMemo(
-    () => categories.find((category) => category.id === categoryId)?.name,
-    [categories, categoryId]
+    () => (categoryId ? categoriesById.get(categoryId)?.name : undefined),
+    [categoriesById, categoryId]
   );
 
   const sortLabel = useMemo(
@@ -116,24 +138,24 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
   const chips = useMemo(() => {
     const list: { key: string; label: string; onRemove: () => void }[] = [];
     if (search) {
-      list.push({ key: "search", label: `“${search}”`, onRemove: () => filters.removeSearch() });
+      list.push({ key: "search", label: `“${search}”`, onRemove: removeSearch });
     }
     if (categoryName) {
       list.push({
         key: "category",
         label: categoryName,
-        onRemove: () => filters.setCategory(null),
+        onRemove: () => setCategory(null),
       });
     }
     if (sortValue !== DEFAULT_SORT && sortLabel) {
       list.push({
         key: "sort",
         label: sortLabel,
-        onRemove: () => filters.setSort(DEFAULT_SORT),
+        onRemove: () => setSort(DEFAULT_SORT),
       });
     }
     return list;
-  }, [search, categoryName, sortValue, sortLabel, filters]);
+  }, [search, categoryName, sortValue, sortLabel, removeSearch, setCategory, setSort]);
 
   const hasActiveFilters = chips.length > 0;
 
@@ -155,11 +177,11 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
               <FiltersPanel
                 categories={categories}
                 categoryId={categoryId}
-                onCategoryChange={filters.setCategory}
+                onCategoryChange={setCategory}
                 sortValue={sortValue}
-                onSortChange={filters.setSort}
-                searchValue={filters.searchInput}
-                onSearchChange={filters.setSearchInput}
+                onSortChange={setSort}
+                searchValue={searchInput}
+                onSearchChange={setSearchInput}
               />
             </div>
           </aside>
@@ -169,26 +191,27 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
             <div className="mb-4 space-y-3 lg:hidden">
               <CatalogSearch
                 id="buscar-productos-movil"
-                value={filters.searchInput}
-                onChange={filters.setSearchInput}
+                value={searchInput}
+                onChange={setSearchInput}
               />
               <div className="flex items-center gap-3">
                 <MobileFilterSheet
                   categories={categories}
                   categoryId={categoryId}
-                  onCategoryChange={filters.setCategory}
+                  onCategoryChange={setCategory}
                   sortValue={sortValue}
-                  onSortChange={filters.setSort}
-                  onClear={filters.clearAll}
+                  onSortChange={setSort}
+                  onClear={clearAll}
                   resultCount={total}
-                  activeFilterCount={filters.activeFilterCount}
+                  activeFilterCount={activeFilterCount}
+                  isLoading={isLoading}
                   open={sheetOpen}
                   onOpenChange={setSheetOpen}
                 />
                 <SortSelect
                   id="orden-productos-movil"
                   value={sortValue}
-                  onChange={filters.setSort}
+                  onChange={setSort}
                   label="Ordenar por"
                   compact
                   className="min-w-0 flex-1"
@@ -198,13 +221,13 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
 
             {hasActiveFilters && (
               <div className="mb-6">
-                <ActiveFilterChips chips={chips} onClearAll={filters.clearAll} />
+                <ActiveFilterChips chips={chips} onClearAll={clearAll} />
               </div>
             )}
 
             {isLoading ? (
               <div className="grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 md:grid-cols-3 md:gap-6 2xl:grid-cols-4">
-                {[...Array(6)].map((_, index) => (
+                {[...Array(PAGE_SIZE)].map((_, index) => (
                   <div key={index} className="animate-pulse">
                     <div className="aspect-square rounded-xl bg-border" />
                     <div className="space-y-2 p-4">
@@ -224,13 +247,28 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
             ) : products.length === 0 ? (
               <div className="rounded-2xl border border-border bg-card px-6 py-12 text-center">
                 <EmptyStateIllustration className="mx-auto mb-4 size-32 text-brand" />
-                <h2 className="mb-2 text-xl text-foreground">Sin resultados</h2>
-                <p className="mx-auto mb-6 max-w-md text-content-muted">
-                  No encontramos productos con estos filtros. Prueba con otra búsqueda o
-                  quítalos todos.
-                </p>
-                {hasActiveFilters && (
-                  <Button onClick={filters.clearAll}>Limpiar filtros</Button>
+                {hasActiveFilters ? (
+                  <>
+                    <h2 className="mb-2 text-xl text-foreground">Sin resultados</h2>
+                    <p className="mx-auto mb-6 max-w-md text-content-muted">
+                      No encontramos productos con estos filtros. Prueba con otra búsqueda o
+                      quítalos todos.
+                    </p>
+                    <Button onClick={clearAll}>Limpiar filtros</Button>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="mb-2 text-xl text-foreground">
+                      Aún no hay productos publicados
+                    </h2>
+                    <p className="mx-auto mb-6 max-w-md text-content-muted">
+                      Estamos reponiendo el inventario. Escríbenos por WhatsApp y te
+                      informamos apenas lleguemos.
+                    </p>
+                    <Button render={<a href={WHATSAPP.url} target="_blank" rel="noopener noreferrer" />}>
+                      Consultar por WhatsApp
+                    </Button>
+                  </>
                 )}
               </div>
             ) : (
@@ -246,7 +284,7 @@ export function ProductosClient({ initialState }: ProductosClientProps) {
                   totalPages={totalPages}
                   total={total}
                   pageSize={PAGE_SIZE}
-                  onPageChange={filters.setPage}
+                  onPageChange={setPage}
                 />
               </>
             )}

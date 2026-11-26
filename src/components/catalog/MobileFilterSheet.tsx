@@ -1,6 +1,6 @@
 "use client";
 
-import { SlidersHorizontal, X } from "lucide-react";
+import { Loader2, SlidersHorizontal, X } from "lucide-react";
 import {
   Sheet,
   SheetClose,
@@ -24,6 +24,8 @@ interface MobileFilterSheetProps {
   onClear: () => void;
   resultCount: number;
   activeFilterCount: number;
+  /** `true` mientras se recalculan los resultados con los filtros aplicados. */
+  isLoading?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -37,9 +39,14 @@ export function MobileFilterSheet({
   onClear,
   resultCount,
   activeFilterCount,
+  isLoading = false,
   open,
   onOpenChange,
 }: MobileFilterSheetProps) {
+  const summary = isLoading
+    ? "Actualizando resultados..."
+    : `${resultCount} ${resultCount === 1 ? "producto" : "productos"} encontrados`;
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger className="inline-flex h-11 items-center gap-2 rounded-full border border-border bg-background px-4 text-sm font-semibold text-foreground transition-colors hover:border-brand-100 hover:bg-surface-subtle">
@@ -55,8 +62,14 @@ export function MobileFilterSheet({
       <SheetContent side="bottom" className="max-h-[85dvh] gap-0 p-0">
         <SheetHeader className="border-b border-border p-4">
           <SheetTitle className="text-lg">Filtros</SheetTitle>
-          <SheetDescription className="text-sm text-content-muted">
-            {resultCount} {resultCount === 1 ? "producto" : "productos"} encontrados
+          <SheetDescription
+            aria-live="polite"
+            className="flex items-center gap-2 text-sm text-content-muted"
+          >
+            {isLoading && (
+              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+            )}
+            {summary}
           </SheetDescription>
         </SheetHeader>
 
@@ -91,7 +104,9 @@ export function MobileFilterSheet({
           <SheetClose
             render={
               <Button type="button" className="flex-1">
-                {`Ver ${resultCount} ${resultCount === 1 ? "producto" : "productos"}`}
+                {isLoading
+                  ? "Actualizando..."
+                  : `Ver ${resultCount} ${resultCount === 1 ? "producto" : "productos"}`}
               </Button>
             }
           />

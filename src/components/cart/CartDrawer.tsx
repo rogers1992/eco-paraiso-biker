@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
+import { useToast } from "@/components/ui/toast";
 import { useCart } from "@/context/CartContext";
-import { buildWhatsAppMessage } from "@/lib/cart";
+import { buildWhatsAppMessage, resolveQuantityLimit } from "@/lib/cart";
 import { formatCurrency } from "@/lib/format";
 import { getImageUrl } from "@/lib/api";
 import { WHATSAPP } from "@/lib/constants";
@@ -27,13 +28,39 @@ export function CartDrawer() {
     isOpen,
     closeCart,
     removeItem,
+    restoreItems,
     updateItemQuantity,
     clearCart,
   } = useCart();
+  const { toast } = useToast();
 
   const whatsappUrl = `https://wa.me/${WHATSAPP.number}?text=${encodeURIComponent(
     buildWhatsAppMessage(items)
   )}`;
+
+  function handleRemove(productId: number, name: string) {
+    const removed = removeItem(productId);
+    if (!removed) return;
+
+    toast(`${name} se quitó del carrito.`, {
+      action: {
+        label: "Deshacer",
+        onClick: () => restoreItems([removed]),
+      },
+    });
+  }
+
+  function handleClearCart() {
+    if (items.length === 0) return;
+    const snapshot = items;
+    clearCart();
+    toast("Carrito vaciado.", {
+      action: {
+        label: "Deshacer",
+        onClick: () => restoreItems(snapshot),
+      },
+    });
+  }
 
   return (
     <Sheet
@@ -82,10 +109,8 @@ export function CartDrawer() {
               <ul className="flex flex-col gap-4">
                 {items.map((item) => {
                   const imageUrl = getImageUrl(item.imageUrl ?? "");
-                  const limit =
-                    typeof item.maxStock === "number"
-                      ? item.maxStock
-                      : Number.POSITIVE_INFINITY;
+                  const limit = resolveQuantityLimit(item.maxStock);
+                  const lineTotal = item.unitPrice * item.quantity;
 
                   return (
                     <li
@@ -115,9 +140,16 @@ export function CartDrawer() {
                         <p className="mb-1 line-clamp-2 text-sm font-semibold text-foreground">
                           {item.name}
                         </p>
-                        <p className="mb-2 text-sm font-bold text-action">
-                          {formatCurrency(item.unitPrice)}
-                        </p>
+                        <div className="mb-2 flex items-baseline justify-between gap-2">
+                          <p className="text-sm font-bold text-action">
+                            {formatCurrency(item.unitPrice)}
+                          </p>
+                          {item.quantity > 1 && (
+                            <p className="text-xs text-content-muted">
+                              {formatCurrency(lineTotal)}
+                            </p>
+                          )}
+                        </div>
 
                         <div className="mt-auto flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1 rounded-full border border-border">
@@ -126,8 +158,13 @@ export function CartDrawer() {
                               onClick={() =>
                                 updateItemQuantity(item.productId, item.quantity - 1)
                               }
-                              className="inline-flex size-8 items-center justify-center rounded-full text-foreground transition-colors hover:bg-surface-subtle"
-                              aria-label={`Quitar una unidad de ${item.name}`}
+                              disabled={item.quantity <= 1}
+                              className="inline-flex size-8 items-center justify-center rounded-full text-foreground transition-colors hover:bg-surface-subtle disabled:pointer-events-none disabled:opacity-40"
+                              aria-label={
+                                item.quantity <= 1
+                                  ? `No se puede reducir ${item.name}, usa el botón de eliminar`
+                                  : `Quitar una unidad de ${item.name}`
+                              }
                             >
                               <Minus aria-hidden="true" className="size-4" />
                             </button>
@@ -152,7 +189,7 @@ export function CartDrawer() {
 
                           <button
                             type="button"
-                            onClick={() => removeItem(item.productId)}
+                            onClick={() => handleRemove(item.productId, item.name)}
                             className="inline-flex size-9 items-center justify-center rounded-full text-content-muted transition-colors hover:bg-destructive/10 hover:text-destructive"
                             aria-label={`Eliminar ${item.name} del carrito`}
                           >
@@ -183,7 +220,7 @@ export function CartDrawer() {
               </Button>
               <button
                 type="button"
-                onClick={clearCart}
+                onClick={handleClearCart}
                 className="text-center text-sm font-semibold text-action underline-offset-4 hover:underline"
               >
                 Vaciar carrito

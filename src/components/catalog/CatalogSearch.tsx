@@ -36,7 +36,7 @@ export function CatalogSearch({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           autoComplete="off"
-          className="h-11 w-full rounded-full border border-border bg-background pl-11 pr-11 text-base text-foreground placeholder:text-content-muted focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-brand/40 sm:text-sm"
+          className="h-11 w-full appearance-none rounded-full border border-border bg-background pl-11 pr-11 text-base text-foreground placeholder:text-content-muted focus:border-brand-100 focus:outline-none focus:ring-2 focus:ring-brand/40 sm:text-sm [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
         />
         {value && (
           <button

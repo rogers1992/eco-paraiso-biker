@@ -13,6 +13,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { BRAND, NAV_LINKS } from "@/lib/constants";
+import { BrandLogo } from "./BrandLogo";
 import { useCart } from "@/context/CartContext";
 
 function isActive(pathname: string, href: string): boolean {
@@ -28,8 +29,8 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <nav aria-label="Navegación principal" className="container mx-auto flex h-16 items-center justify-between px-4">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="font-heading text-xl text-action">{BRAND.name}</span>
+        <Link href="/" className="flex items-center" aria-label={`${BRAND.name} - Inicio`}>
+          <BrandLogo priority />
         </Link>
 
         <div className="hidden items-center gap-6 md:flex">
@@ -99,11 +100,11 @@ export function Navbar() {
               <Menu aria-hidden="true" className="size-6" />
               <span className="sr-only">Abrir menú de navegación</span>
             </SheetTrigger>
-          <SheetContent side="right">
+          <SheetContent side="right" className="w-[min(85vw,320px)]">
             <SheetHeader>
               <SheetTitle className="sr-only">Menú de navegación</SheetTitle>
               <SheetDescription className="sr-only">{BRAND.tagline}</SheetDescription>
-              <p className="font-heading text-xl text-action">{BRAND.name}</p>
+              <BrandLogo />
               <p className="-mt-2 text-xs text-content-muted">{BRAND.tagline}</p>
             </SheetHeader>
             <div className="mt-6 flex flex-col gap-1 overflow-y-auto">
