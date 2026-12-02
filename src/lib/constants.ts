@@ -29,10 +29,6 @@ export const SOCIAL_LINKS = {
 export const IMAGE_BASE_URL =
   "https://edcsmiayfqbmsdgqxdjv.supabase.co/storage/v1/object/public/paraiso_biker/products/";
 
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ||
-  "https://fastapi-backend-pb.onrender.com/api";
-
 export const NAV_LINKS = [
   { href: "/", label: "Inicio" },
   { href: "/nosotros", label: "Nosotros" },

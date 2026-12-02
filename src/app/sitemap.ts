@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getAllProducts } from "@/lib/api";
+import { getAllProductsCached } from "@/lib/api-server";
 import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -17,7 +17,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // El catálogo se descarga paginado: la API pública rechaza con HTTP 422
     // cualquier `limit` mayor a 100, por lo que un único pedido grande
     // devolvería un sitemap sin productos.
-    const products = await getAllProducts();
+    const products = await getAllProductsCached();
 
     const productRoutes: MetadataRoute.Sitemap = products.map((product) => ({
       url: `${SITE_URL}/producto/${product.id}`,

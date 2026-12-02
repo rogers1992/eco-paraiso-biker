@@ -1,6 +1,6 @@
-import { API_URL, IMAGE_BASE_URL } from "./constants";
+import { IMAGE_BASE_URL } from "./constants";
 
-export { API_URL, IMAGE_BASE_URL };
+export { IMAGE_BASE_URL };
 
 /**
  * Límite máximo de `limit` aceptado por la API pública (ver schema OpenAPI).
@@ -356,40 +356,20 @@ export async function getProducts(
   if (order) params.set("order", order);
 
   return request(
-    `${API_URL}/public/products?${params}`,
+    `/api/products?${params}`,
     {},
     (payload) => normalizeProducts(payload)
   );
 }
 
-/**
- * Descarga el catálogo completo paginando en bloques de `MAX_PAGE_SIZE`.
- *
- * Es necesario porque la API rechaza con HTTP 422 cualquier `limit` mayor a
- * 100, y porque la primera página nunca alcanza para contar productos por
- * categoría.
- */
-export async function getAllProducts(): Promise<Product[]> {
-  const first = await getProducts(0, MAX_PAGE_SIZE);
-  if (first.total_pages <= 1) return first.items;
-
-  const remaining = await Promise.all(
-    Array.from({ length: first.total_pages - 1 }, (_, index) =>
-      getProducts((index + 1) * MAX_PAGE_SIZE, MAX_PAGE_SIZE)
-    )
-  );
-
-  return [...first.items, ...remaining.flatMap((response) => response.items)];
-}
-
 export async function getProduct(id: number): Promise<Product> {
-  return request(`${API_URL}/public/products/${id}`, {}, (payload) =>
+  return request(`/api/products/${id}`, {}, (payload) =>
     normalizeProduct(payload as Product)
   );
 }
 
 export async function getCategories(): Promise<Category[]> {
-  return request(`${API_URL}/public/categories`, {}, (payload) =>
+  return request("/api/categories", {}, (payload) =>
     Array.isArray(payload) ? (payload as Category[]) : []
   );
 }
@@ -398,7 +378,7 @@ export async function submitContactForm(
   data: ContactFormData
 ): Promise<ContactFormResponse> {
   return request(
-    `${API_URL}/public/contact`,
+    "/api/contact",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
